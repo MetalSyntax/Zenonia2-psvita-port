@@ -481,7 +481,7 @@ static void splash_load(void) {
 
 // Se dibuja DESPUES de NativeRender (tapa el blanco del motor) preservando las
 // matrices con push/pop; el resto del estado GL el motor lo re-setea por frame.
-static void splash_draw(GLuint tex) {
+static void quad_draw(GLuint tex, float x, float y, float w, float h, int blend) {
   if (!tex)
     return;
 
@@ -494,14 +494,18 @@ static void splash_draw(GLuint tex) {
   glLoadIdentity();
 
   glDisable(GL_DEPTH_TEST);
-  glDisable(GL_BLEND);
+  if (blend) {
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  } else
+    glDisable(GL_BLEND);
   glEnable(GL_TEXTURE_2D);
   glBindTexture(GL_TEXTURE_2D, tex);
   glTexEnvf(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
   glEnableClientState(GL_VERTEX_ARRAY);
   glEnableClientState(GL_TEXTURE_COORD_ARRAY);
 
-  static const float verts[] = {0, 0, 960, 0, 0, 544, 960, 544};
+  const float verts[] = {x, y, x + w, y, x, y + h, x + w, y + h};
   static const float uvs[] = {0, 0, 1, 0, 0, 1, 1, 1};
   glVertexPointer(2, GL_FLOAT, 0, verts);
   glTexCoordPointer(2, GL_FLOAT, 0, uvs);
@@ -512,6 +516,8 @@ static void splash_draw(GLuint tex) {
   glMatrixMode(GL_MODELVIEW);
   glPopMatrix();
 }
+
+static void splash_draw(GLuint tex) { quad_draw(tex, 0, 0, 960, 544, 0); }
 
 /**
  * @brief Draws the pulsing "touch to continue" prompt over the title screen.
@@ -630,7 +636,7 @@ void gl_init() {
   vglUseTripleBuffering(GL_FALSE);
   /** @note GL_FALSE here is the expected result at native 960x544, not a
    *        failure code — see docs/loader/main.md. */
-  vglInitExtended(0, 960, 544, 6 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE);
+  vglInitExtended(0, 960, 544, 6 * 1024 * 1024, controls_msaa_mode());
 
   /** @note interval=2 caps to ~30 FPS (2 vblanks/swap). A software deadline
    *        pacer on top of interval=1 was tried (Fase 20) and dropped to 20 FPS:
@@ -656,6 +662,7 @@ int main() {
   sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(),
                                        SCE_KERNEL_CPU_MASK_USER_0);
   init_log();
+  controls_init(); // before gl_init: loads config, checks boot.lock, applies clocks
   game_log("Iniciando Zenonia 2 port (SoLoader)\n");
   // Cargar la libreria SO en memoria
   int res = so_file_load(&zenonia2_mod, "ux0:data/zenonia-2/libzenonia2.so",
@@ -739,7 +746,8 @@ int main() {
         (void *)handleCletEvent, (void *)SetShowDirectionButton,
         (void *)SetShowSelectButton);
 
-    controls_init(); // before NativeInit: LANG must be known before any data/eng read
+    set_virtual_buttons_visible(g_vbuttons_visible);
+    set_fps_mode(g_fps_original);
     set_text_language(NULL, controls_lang_dir());
     // Ejecutar la secuencia de inicio de Android
     game_log("Llamando JNI_OnLoad...\n");
@@ -819,7 +827,7 @@ int main() {
       }
       if (COMBO_HELD(SCE_CTRL_START | SCE_CTRL_SELECT) && !controls_menu_active())
         controls_menu_open();
-      if (controls_menu_active() && controls_menu_update(buttons, pressed))
+      else if (controls_menu_active() && controls_menu_update(buttons, pressed, &touch))
         suppress |= buttons; // menu just closed
       suppress &= buttons;
       unsigned int game_buttons =
@@ -836,7 +844,9 @@ int main() {
 
       // --- Touch: panel 1920x1088 -> espacio del juego 400x240 ---
       if (touch.reportNum > 0) {
-        int x = touch.report[0].x * 400 / 1920;
+        int bar = g_aspect ? 54 : 0; // 27 px side bars, in 1920-wide panel units
+        int x = (touch.report[0].x - bar) * 400 / (1920 - 2 * bar);
+        x = x < 0 ? 0 : x > 399 ? 399 : x;
         int y = touch.report[0].y * 240 / 1088;
         last_tx = x;
         last_ty = y;
@@ -906,7 +916,7 @@ int main() {
 
       // Renderizar el frame
       SceUInt64 r0 = sceKernelGetProcessTimeWide();
-      if (NativeRender && !controls_menu_active()) // menu pauses the game
+      if (NativeRender && (!controls_menu_active() || controls_menu_previewing())) // menu pauses the game
         NativeRender(jniEnv, NULL);
       SceUInt64 rdt = sceKernelGetProcessTimeWide() - r0;
       render_us += rdt;
@@ -923,8 +933,8 @@ int main() {
         splash_draw(title_tex);
         touch_draw(frame);
       }
-      if (controls_menu_active())
-        splash_draw(controls_menu_texture());
+      controls_menu_render();
+      controls_menu_mark_stable();
 
       original_pace();
       // Intercambiar buffers en vitaGL

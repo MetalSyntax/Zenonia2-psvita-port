@@ -200,9 +200,116 @@ int postprocess_try_draw(void) {
 
 #else // !POSTPROCESS_SHADER
 
-void postprocess_init(void) {}
-void postprocess_set_source_size(int tex_w, int tex_h) { (void)tex_w; (void)tex_h; }
-void postprocess_mark_next_draw(void) {}
-int postprocess_try_draw(void) { return 0; }
+#include <vitaGL.h>
+#include "controls.h"
+
+static const char *FXAA_VERT_SRC =
+    "void main(\n"
+    "    float2 position : POSITION,\n"
+    "    float2 texcoord : TEXCOORD0,\n"
+    "    out float4 oPosition : POSITION,\n"
+    "    out float2 oTexcoord : TEXCOORD0)\n"
+    "{\n"
+    "    oPosition = float4(position.x, position.y, 0.0, 1.0);\n"
+    "    oTexcoord = texcoord;\n"
+    "}\n";
+
+static const char *FXAA_FRAG_SRC =
+    "float luma(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }\n"
+    "void main(\n"
+    "    float2 tc : TEXCOORD0,\n"
+    "    out float4 color : COLOR,\n"
+    "    uniform sampler2D tex,\n"
+    "    uniform float2 texel)\n"
+    "{\n"
+    "    float3 rgbM  = tex2D(tex, tc).rgb;\n"
+    "    float3 rgbNW = tex2D(tex, tc + float2(-texel.x, -texel.y)).rgb;\n"
+    "    float3 rgbNE = tex2D(tex, tc + float2( texel.x, -texel.y)).rgb;\n"
+    "    float3 rgbSW = tex2D(tex, tc + float2(-texel.x,  texel.y)).rgb;\n"
+    "    float3 rgbSE = tex2D(tex, tc + float2( texel.x,  texel.y)).rgb;\n"
+    "    float lM = luma(rgbM), lNW = luma(rgbNW), lNE = luma(rgbNE), lSW = luma(rgbSW), lSE = luma(rgbSE);\n"
+    "    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));\n"
+    "    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));\n"
+    "    float2 dir = float2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));\n"
+    "    float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);\n"
+    "    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);\n"
+    "    dir = clamp(dir * rcpDirMin, float2(-8.0, -8.0), float2(8.0, 8.0)) * texel;\n"
+    "    float3 rgbA = 0.5 * (tex2D(tex, tc + dir * (1.0/3.0 - 0.5)).rgb + tex2D(tex, tc + dir * (2.0/3.0 - 0.5)).rgb);\n"
+    "    float3 rgbB = rgbA * 0.5 + 0.25 * (tex2D(tex, tc + dir * -0.5).rgb + tex2D(tex, tc + dir * 0.5).rgb);\n"
+    "    float lB = luma(rgbB);\n"
+    "    color = float4((lB < lMin || lB > lMax) ? rgbA : rgbB, 1.0);\n"
+    "}\n";
+
+static GLuint fxaa_prog = 0;
+static GLint fxaa_loc_tex = -1, fxaa_loc_texel = -1;
+static int fxaa_tried = 0, fxaa_src_w = 512, fxaa_src_h = 512, fxaa_marked = 0;
+static const GLfloat FXAA_POS[] = { -1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f };
+static GLfloat fxaa_uv[8];
+
+static void fxaa_update_uv(void) {
+    float u = 400.0f / (float)fxaa_src_w, v = 240.0f / (float)fxaa_src_h;
+    fxaa_uv[0] = 0.0f; fxaa_uv[1] = v;
+    fxaa_uv[2] = u;    fxaa_uv[3] = v;
+    fxaa_uv[4] = 0.0f; fxaa_uv[5] = 0.0f;
+    fxaa_uv[6] = u;    fxaa_uv[7] = 0.0f;
+}
+
+void postprocess_init(void) { fxaa_update_uv(); }
+void postprocess_set_source_size(int tex_w, int tex_h) { fxaa_src_w = tex_w; fxaa_src_h = tex_h; fxaa_update_uv(); }
+void postprocess_mark_next_draw(void) { fxaa_marked = 1; }
+int postprocess_try_draw(void) {
+    if (!fxaa_marked) return 0;
+    fxaa_marked = 0;
+    if (!g_fxaa) return 0;
+    if (!fxaa_tried) {
+        fxaa_tried = 1;
+        GLuint vs = glCreateShader(GL_VERTEX_SHADER), fs = glCreateShader(GL_FRAGMENT_SHADER);
+        glShaderSource(vs, 1, &FXAA_VERT_SRC, NULL); glCompileShader(vs);
+        glShaderSource(fs, 1, &FXAA_FRAG_SRC, NULL); glCompileShader(fs);
+        GLint ok1 = 0, ok2 = 0;
+        glGetShaderiv(vs, GL_COMPILE_STATUS, &ok1);
+        glGetShaderiv(fs, GL_COMPILE_STATUS, &ok2);
+        if (ok1 && ok2) {
+            GLuint p = glCreateProgram();
+            glAttachShader(p, vs); glAttachShader(p, fs);
+            glBindAttribLocation(p, 0, "position");
+            glBindAttribLocation(p, 1, "texcoord");
+            glLinkProgram(p);
+            GLint ok3 = 0;
+            glGetProgramiv(p, GL_LINK_STATUS, &ok3);
+            if (ok3) {
+                fxaa_prog = p;
+                fxaa_loc_tex = glGetUniformLocation(p, "tex");
+                fxaa_loc_texel = glGetUniformLocation(p, "texel");
+            } else glDeleteProgram(p);
+        }
+        glDeleteShader(vs); glDeleteShader(fs);
+    }
+    if (!fxaa_prog) return 0;
+    GLboolean va = glIsEnabled(GL_VERTEX_ARRAY);
+    GLboolean tca = glIsEnabled(GL_TEXTURE_COORD_ARRAY);
+    GLboolean ca = glIsEnabled(GL_COLOR_ARRAY);
+    glDisableClientState(GL_VERTEX_ARRAY);
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    glDisableClientState(GL_COLOR_ARRAY);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glUseProgram(fxaa_prog);
+    if (fxaa_loc_tex >= 0) glUniform1i(fxaa_loc_tex, 0);
+    if (fxaa_loc_texel >= 0) glUniform2f(fxaa_loc_texel, 1.0f / fxaa_src_w, 1.0f / fxaa_src_h);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, FXAA_POS);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 0, fxaa_uv);
+    glEnableVertexAttribArray(1);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDisableVertexAttribArray(0);
+    glDisableVertexAttribArray(1);
+    glUseProgram(0);
+    if (va) glEnableClientState(GL_VERTEX_ARRAY);
+    if (tca) glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    if (ca) glEnableClientState(GL_COLOR_ARRAY);
+    return 1;
+}
 
 #endif

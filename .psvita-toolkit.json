@@ -13,5 +13,6 @@
   "vita_cg_dir": "ux0:/data/zenonia-2/cg",
   "vita_glsl_dir": "ux0:/data/zenonia-2/glsl",
   "vita_game_data_dir": "/ux0:/data/zenonia-2",
-  "platform": "android"
+  "platform": "android",
+  "main_so": "libzenonia2.so"
 }

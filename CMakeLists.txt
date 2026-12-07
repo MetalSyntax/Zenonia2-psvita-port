@@ -158,8 +158,11 @@ add_custom_target(vitashark_lib
 )
 add_dependencies(${PROJECT_NAME} vitashark_lib)
 
+add_subdirectory("/Volumes/TOSHIBA EXT/PSVITA Develop/menu-extras-vita" vita_extras_menu)
+
 # Library to link to (drop the -l prefix).
 target_link_libraries(${PROJECT_NAME}
+  vita_extras_menu
   "${CMAKE_SOURCE_DIR}/lib/vitagl/libvitaGL.a"
   stdc++ # vitaGL's shader preprocessor is C++
   "${CMAKE_SOURCE_DIR}/lib/vitashark/libvitashark.a"
@@ -203,10 +206,27 @@ else()
     VERSION ${VITA_VERSION}
     NAME ${VITA_APP_NAME}
     FILE sce_sys/icon0.png sce_sys/icon0.png
-    FILE sce_sys/pic0.png sce_sys/pic0.png
     FILE sce_sys/livearea/contents/bg0.png sce_sys/livearea/contents/bg0.png
     FILE sce_sys/livearea/contents/startup.png sce_sys/livearea/contents/startup.png
     FILE sce_sys/livearea/contents/template.xml sce_sys/livearea/contents/template.xml
+    FILE extras/manual/en/001.png sce_sys/manual/001.png
+    FILE extras/manual/en/002.png sce_sys/manual/002.png
+    FILE extras/manual/en/003.png sce_sys/manual/003.png
+    FILE extras/manual/en/001.png sce_sys/manual/01/001.png
+    FILE extras/manual/en/002.png sce_sys/manual/01/002.png
+    FILE extras/manual/en/003.png sce_sys/manual/01/003.png
+    FILE extras/manual/en/001.png sce_sys/manual/18/001.png
+    FILE extras/manual/en/002.png sce_sys/manual/18/002.png
+    FILE extras/manual/en/003.png sce_sys/manual/18/003.png
+    FILE extras/manual/es/001.png sce_sys/manual/03/001.png
+    FILE extras/manual/es/002.png sce_sys/manual/03/002.png
+    FILE extras/manual/es/003.png sce_sys/manual/03/003.png
+    FILE extras/manual/pt/001.png sce_sys/manual/07/001.png
+    FILE extras/manual/pt/002.png sce_sys/manual/07/002.png
+    FILE extras/manual/pt/003.png sce_sys/manual/07/003.png
+    FILE extras/manual/pt/001.png sce_sys/manual/17/001.png
+    FILE extras/manual/pt/002.png sce_sys/manual/17/002.png
+    FILE extras/manual/pt/003.png sce_sys/manual/17/003.png
     # logo.png/title.png/touch.png (splash/titulo/aviso "toca para continuar"
     # que el loader dibuja en vez de la pantalla blanca de logo/titulo, ver
     # splash_* en main.c) ya NO se empaquetan en el VPK: se decodifican en el

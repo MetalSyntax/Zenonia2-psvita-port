@@ -143,6 +143,9 @@ static const void *upscale2x_rgb565(const void *pixels, int w, int h) {
 }
 #endif
 
+extern int g_smooth; // controls.c
+GLuint g_engine_fb_tex = 0;
+
 void glTexImage2D_wrapper(GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const void *pixels) {
     static int img_log = 0;
     if (img_log < 10) {
@@ -153,6 +156,7 @@ void glTexImage2D_wrapper(GLenum target, GLint level, GLint internalformat, GLsi
     glGetError();
     
     if (format == GL_RGB && type == GL_UNSIGNED_SHORT_5_6_5) {
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, (GLint *)&g_engine_fb_tex);
         if (pixels && img_log < 20) {
             uint16_t *p = (uint16_t *)pixels;
             game_log("  -> First 4 pixels: %04x %04x %04x %04x\n", p[0], p[1], p[2], p[3]);
@@ -186,9 +190,10 @@ void glTexImage2D_wrapper(GLenum target, GLint level, GLint internalformat, GLsi
         glTexImage2D(target, level, internalformat, width, height, border, format, type, pixels);
     }
     
-    // Force min/mag filters so the texture isn't treated as incomplete due to missing mipmaps
-    glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    // Apply selected scaling filter (g_smooth: 1=LINEAR, 0=NEAREST) and prevent incomplete texture
+    GLint filt = g_smooth ? GL_LINEAR : GL_NEAREST;
+    glTexParameteri(target, GL_TEXTURE_MIN_FILTER, filt);
+    glTexParameteri(target, GL_TEXTURE_MAG_FILTER, filt);
     
     GLenum err = glGetError();
     if (err != GL_NO_ERROR) game_log("[GL] glTexImage2D ERROR: %x\n", err);
@@ -493,9 +498,23 @@ void glOrthof_wrapper(GLfloat left, GLfloat right, GLfloat bottom, GLfloat top, 
     glOrthof(left, right, bottom, top, zNear, zFar);
 }
 
+static GLint game_vp[4] = {0, 0, 960, 544};
+extern int g_aspect; // controls.c
+
+/** @brief Re-applies the game's viewport, letterboxed to 5:3 (906x544) if g_aspect. */
+void apply_viewport(void) {
+    extern int gl_active;
+    if (!gl_active) return;
+    if (g_aspect && game_vp[2] == 960 && game_vp[3] == 544)
+        glViewport(27, 0, 906, 544); // 400x240 is 5:3
+    else
+        glViewport(game_vp[0], game_vp[1], game_vp[2], game_vp[3]);
+}
+
 void glViewport_wrapper(GLint x, GLint y, GLsizei width, GLsizei height) {
     game_log("[GL] glViewport x=%d y=%d w=%d h=%d\n", x, y, width, height);
-    glViewport(x, y, width, height);
+    game_vp[0] = x, game_vp[1] = y, game_vp[2] = width, game_vp[3] = height;
+    apply_viewport();
 }
 
 // C++ / GCC stubs
