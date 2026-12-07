@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Title%20ID-PSVZ00002-ff69b4.svg?style=flat-square" alt="Title ID" />
   <img src="https://img.shields.io/badge/Engine-Gamevil%20(native%20.so)-brightgreen.svg?style=flat-square" alt="Engine" />
   <img src="https://img.shields.io/badge/Renderer-vitaGL%20%28software%20composite%29-orange.svg?style=flat-square" alt="Renderer" />
-  <img src="https://img.shields.io/badge/Status-Playable%20%28beta%29-yellowgreen.svg?style=flat-square" alt="Status" />
+  <img src="https://img.shields.io/badge/Status-Playable-success.svg?style=flat-square" alt="Status" />
 </p>
 
 <p align="center">
@@ -43,7 +43,7 @@ shown through [vitaGL][vitagl]. Audio is mixed with Tremor (Vorbis) and played o
 
 ## 🎮 Status & Playability
 
-**Status: Playable (beta)**. The game boots on the console, the menus open, a new game starts and runs, music and sound
+**Status: Playable**. The game boots on the console, the menus open, a new game starts and runs, music and sound
 effects play, and the game holds 30 FPS (confirmed on console in `logs/002.log`, per `port_progress.md`). The items below
 that are not confirmed are still being tested.
 
