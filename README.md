@@ -339,6 +339,7 @@ This project is **free** and will stay free. If you enjoy it, a tip from **$1** 
 
 ## 👥 Credits
 
+- **[MetalSyntax](https://github.com/MetalSyntax)**: PS Vita port.
 - **Gamevil**: original developer of *Zenonia 2: The Lost Memories*.
 - **Andy "The FloW" Nguyen**: the original `.so` loader ([SO Loader by TheFloW][gtasa]).
 - **Rinnegatamante**: [vitaGL][vitagl] and lots of help with understanding and debugging the loader.
